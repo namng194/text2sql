@@ -1,0 +1,250 @@
+{
+  "metadata": {
+    "db_id": "soc_waf",
+    "dialect": "Trino",
+    "description": "Production-ready Agentic evaluation dataset for SOC WAF logging. Formatted according to the BIRD benchmark standard.",
+    "schema": "CREATE TABLE csp_waf_access_log_v2 (\n  `@timestamp` VARCHAR,\n  time_iso TIMESTAMP,\n  remote_addr VARCHAR,\n  remote_user VARCHAR,\n  request VARCHAR,\n  status VARCHAR,\n  body_bytes_sent VARCHAR,\n  http_referer VARCHAR,\n  http_user_agent VARCHAR,\n  http_x_forwarded_for VARCHAR,\n  host VARCHAR,\n  country_code VARCHAR,\n  country_name VARCHAR,\n  organization VARCHAR,\n  server_name VARCHAR,\n  request_time VARCHAR,\n  upstream_addr VARCHAR,\n  upstream_status VARCHAR,\n  upstream_response_time VARCHAR,\n  upstream_response_length VARCHAR,\n  upstream_cache_status VARCHAR,\n  request_id VARCHAR\n);\n\nCREATE TABLE csp_waf_error_log (\n  `@timestamp` VARCHAR,\n  time_iso TIMESTAMP,\n  client VARCHAR,\n  client_ip VARCHAR,\n  server VARCHAR,\n  server_name VARCHAR,\n  host VARCHAR,\n  method VARCHAR,\n  http_version VARCHAR,\n  country_code VARCHAR,\n  country_name VARCHAR,\n  organization VARCHAR,\n  config VARCHAR,\n  request_id VARCHAR,\n  uri VARCHAR,\n  request_uri VARCHAR,\n  tid VARCHAR,\n  pid VARCHAR,\n  total_processed VARCHAR,\n  total_blocked VARCHAR,\n  cscore0 VARCHAR,\n  score0 VARCHAR,\n  cscore1 VARCHAR,\n  score1 VARCHAR,\n  zone0 VARCHAR,\n  id0 VARCHAR,\n  var_name0 VARCHAR\n);"
+  },
+  "data": [
+    {
+      "question_id": 1,
+      "db_id": "soc_waf",
+      "question": "List the 10 most recent requests from IP address 185.220.101.33.",
+      "evidence": "Query the csp_waf_access_log_v2 table. Sort by time_iso in descending order.",
+      "SQL": "SELECT time_iso, request, status, http_user_agent FROM csp_waf_access_log_v2 WHERE remote_addr = '185.220.101.33' ORDER BY time_iso DESC LIMIT 10;",
+      "difficulty": "simple"
+    },
+    {
+      "question_id": 2,
+      "db_id": "soc_waf",
+      "question": "How many requests returned a 404 Not Found error today?",
+      "evidence": "Count rows where status is '404'. Must cast status using CAST(FROM_UTF8(status) AS INTEGER).",
+      "SQL": "SELECT COUNT(*) AS total_404 FROM csp_waf_access_log_v2 WHERE CAST(FROM_UTF8(status) AS INTEGER) = 404 AND time_iso >= CURRENT_TIMESTAMP - INTERVAL '1' DAY;",
+      "difficulty": "simple"
+    },
+    {
+      "question_id": 3,
+      "db_id": "soc_waf",
+      "question": "Find the 5 requests with the longest processing time, displaying the IP, domain, and processing time.",
+      "evidence": "request_time is stored as a String. Cast it to DOUBLE to sort accurately.",
+      "SQL": "SELECT remote_addr, host, CAST(FROM_UTF8(request_time) AS DOUBLE) AS req_time_sec FROM csp_waf_access_log_v2 ORDER BY CAST(FROM_UTF8(request_time) AS DOUBLE) DESC LIMIT 5;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 4,
+      "db_id": "soc_waf",
+      "question": "Calculate the total bandwidth (bytes) served by each domain (host), sorted from highest to lowest.",
+      "evidence": "Sum the body_bytes_sent, cast to BIGINT.",
+      "SQL": "SELECT host, SUM(CAST(FROM_UTF8(body_bytes_sent) AS BIGINT)) AS total_bytes FROM csp_waf_access_log_v2 GROUP BY host ORDER BY total_bytes DESC;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 5,
+      "db_id": "soc_waf",
+      "question": "Count the number of requests for each Nginx cache status.",
+      "evidence": "Group by upstream_cache_status. Ignore '-' values.",
+      "SQL": "SELECT upstream_cache_status, COUNT(*) AS request_count FROM csp_waf_access_log_v2 WHERE upstream_cache_status != '-' GROUP BY upstream_cache_status ORDER BY request_count DESC;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 6,
+      "db_id": "soc_waf",
+      "question": "Which are the top 10 countries with the highest number of successful requests (status 200)?",
+      "evidence": "Filter by status 200, group by country_name.",
+      "SQL": "SELECT country_name, COUNT(*) AS total_success_requests FROM csp_waf_access_log_v2 WHERE CAST(FROM_UTF8(status) AS INTEGER) = 200 GROUP BY country_name ORDER BY total_success_requests DESC LIMIT 10;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 7,
+      "db_id": "soc_waf",
+      "question": "Which referer URLs redirect to our system the most? Exclude requests with no referer.",
+      "evidence": "http_referer != '-'",
+      "SQL": "SELECT http_referer, COUNT(*) AS hit_count FROM csp_waf_access_log_v2 WHERE http_referer != '-' GROUP BY http_referer ORDER BY hit_count DESC LIMIT 5;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 8,
+      "db_id": "soc_waf",
+      "question": "Which origin server (upstream) returns the most 5xx errors?",
+      "evidence": "Filter upstream_status using cast >= 500 and < 600.",
+      "SQL": "SELECT upstream_addr, COUNT(*) AS error_5xx_count FROM csp_waf_access_log_v2 WHERE upstream_status != '-' AND CAST(FROM_UTF8(upstream_status) AS INTEGER) >= 500 AND CAST(FROM_UTF8(upstream_status) AS INTEGER) < 600 GROUP BY upstream_addr ORDER BY error_5xx_count DESC;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 9,
+      "db_id": "soc_waf",
+      "question": "List the security events that occurred in actively blocking mode.",
+      "evidence": "Query csp_waf_error_log table, filter config = 'blocking'.",
+      "SQL": "SELECT time_iso, client_ip, uri, cscore0 FROM csp_waf_error_log WHERE config = 'blocking' ORDER BY time_iso DESC LIMIT 10;",
+      "difficulty": "simple"
+    },
+    {
+      "question_id": 10,
+      "db_id": "soc_waf",
+      "question": "Count the number of attacks (SQLi, XSS, RFI, etc.) based on their primary classification label.",
+      "evidence": "Group by cscore0.",
+      "SQL": "SELECT cscore0, COUNT(*) AS attack_count FROM csp_waf_error_log GROUP BY cscore0 ORDER BY attack_count DESC;",
+      "difficulty": "simple"
+    },
+    {
+      "question_id": 11,
+      "db_id": "soc_waf",
+      "question": "Which parameter (variable) name is most frequently exploited for XSS attacks?",
+      "evidence": "Filter cscore0 = '$XSS', group by var_name0.",
+      "SQL": "SELECT var_name0, COUNT(*) AS exploit_count FROM csp_waf_error_log WHERE cscore0 = '$XSS' AND var_name0 != '-' GROUP BY var_name0 ORDER BY exploit_count DESC LIMIT 5;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 12,
+      "db_id": "soc_waf",
+      "question": "Find requests that were flagged by the WAF for more than one type of error (e.g., both SQLi and XSS in the same request).",
+      "evidence": "cscore1 (slot 2) is not null and not empty/dash.",
+      "SQL": "SELECT request_id, client_ip, cscore0, cscore1 FROM csp_waf_error_log WHERE cscore1 IS NOT NULL AND cscore1 != '-' AND cscore1 != '' LIMIT 10;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 13,
+      "db_id": "soc_waf",
+      "question": "In which part of the HTTP request (Headers, Body, Args) do hackers most often inject malicious payloads?",
+      "evidence": "Group by zone0.",
+      "SQL": "SELECT zone0, COUNT(*) AS hit_count FROM csp_waf_error_log WHERE zone0 != '-' GROUP BY zone0 ORDER BY hit_count DESC;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 14,
+      "db_id": "soc_waf",
+      "question": "Find the top 10 IPs with the highest confidence score from the WAF in security events.",
+      "evidence": "Cast score0 to INTEGER to get MAX or ORDER BY.",
+      "SQL": "SELECT client_ip, MAX(CAST(FROM_UTF8(score0) AS INTEGER)) AS highest_confidence_score FROM csp_waf_error_log GROUP BY client_ip ORDER BY highest_confidence_score DESC LIMIT 10;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 15,
+      "db_id": "soc_waf",
+      "question": "Check which Nginx worker process (pid) is blocking the most requests.",
+      "evidence": "Get MAX of total_blocked per pid. Cast total_blocked to BIGINT.",
+      "SQL": "SELECT pid, MAX(CAST(FROM_UTF8(total_blocked) AS BIGINT)) AS max_blocked_requests FROM csp_waf_error_log GROUP BY pid ORDER BY max_blocked_requests DESC;",
+      "difficulty": "moderate"
+    },
+    {
+      "question_id": 16,
+      "db_id": "soc_waf",
+      "question": "Which NAXSI rule ID causes the most potential false positive events in learning mode?",
+      "evidence": "Filter config = 'learning', group by id0.",
+      "SQL": "SELECT id0, COUNT(*) AS trigger_count FROM csp_waf_error_log WHERE config = 'learning' AND id0 != '-' GROUP BY id0 ORDER BY trigger_count DESC LIMIT 5;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 17,
+      "db_id": "soc_waf",
+      "question": "Show the actual User-Agents of the devices performing SQL Injection attacks.",
+      "evidence": "JOIN the two tables using request_id. cscore0 = '$SQL'.",
+      "SQL": "SELECT a.http_user_agent, COUNT(*) AS attack_count FROM csp_waf_error_log e JOIN csp_waf_access_log_v2 a ON e.request_id = a.request_id WHERE e.cscore0 = '$SQL' GROUP BY a.http_user_agent ORDER BY attack_count DESC LIMIT 10;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 18,
+      "db_id": "soc_waf",
+      "question": "Are there any requests flagged as an attack by NAXSI (error log) but Nginx still returned status 200 (Access log)?",
+      "evidence": "JOIN both tables, a.status = '200' after casting, config = 'blocking'.",
+      "SQL": "SELECT e.time_iso, e.client_ip, e.cscore0, e.uri, a.status FROM csp_waf_error_log e JOIN csp_waf_access_log_v2 a ON e.request_id = a.request_id WHERE CAST(FROM_UTF8(a.status) AS INTEGER) = 200 AND e.config = 'blocking';",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 19,
+      "db_id": "soc_waf",
+      "question": "For requests blocked by the WAF, what is usually the original IP behind the Proxy/CDN (X-Forwarded-For)?",
+      "evidence": "Get http_x_forwarded_for from access log for requests present in error log.",
+      "SQL": "SELECT a.http_x_forwarded_for, COUNT(*) AS block_count FROM csp_waf_error_log e JOIN csp_waf_access_log_v2 a ON e.request_id = a.request_id WHERE a.http_x_forwarded_for != '-' GROUP BY a.http_x_forwarded_for ORDER BY block_count DESC LIMIT 10;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 20,
+      "db_id": "soc_waf",
+      "question": "List the organizations (ISP) performing directory scanning behavior (EVADE/RFI) and the amount of response data (bytes) they received.",
+      "evidence": "JOIN tables, filter cscore0 containing EVADE or RFI. Get organization and sum of body_bytes_sent.",
+      "SQL": "SELECT e.organization, SUM(CAST(FROM_UTF8(a.body_bytes_sent) AS BIGINT)) AS total_leaked_bytes FROM csp_waf_error_log e JOIN csp_waf_access_log_v2 a ON e.request_id = a.request_id WHERE e.cscore0 IN ('$EVADE', '$RFI') GROUP BY e.organization ORDER BY total_leaked_bytes DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 21,
+      "db_id": "soc_waf",
+      "question": "What is the average time Nginx takes to process malicious requests compared to normal thresholds?",
+      "evidence": "Calculate AVG of request_time (cast to DOUBLE) from access log, for request_ids appearing in the error log, grouped by attack type cscore0.",
+      "SQL": "SELECT e.cscore0 AS attack_type, AVG(CAST(FROM_UTF8(a.request_time) AS DOUBLE)) AS avg_processing_time FROM csp_waf_error_log e JOIN csp_waf_access_log_v2 a ON e.request_id = a.request_id GROUP BY e.cscore0 ORDER BY avg_processing_time DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 22,
+      "db_id": "soc_waf",
+      "question": "Alert: Find IPs with total downloaded size (status 200) exceeding 100MB in the last 24 hours, but not originating from Vietnam.",
+      "evidence": "SUM > 100000000 bytes. country_code != 'VN'. Use HAVING.",
+      "SQL": "SELECT remote_addr, country_code, organization, SUM(CAST(FROM_UTF8(body_bytes_sent) AS BIGINT)) AS total_bytes FROM csp_waf_access_log_v2 WHERE CAST(FROM_UTF8(status) AS INTEGER) = 200 AND country_code != 'VN' AND time_iso >= CURRENT_TIMESTAMP - INTERVAL '24' HOUR GROUP BY remote_addr, country_code, organization HAVING SUM(CAST(FROM_UTF8(body_bytes_sent) AS BIGINT)) > 100000000 ORDER BY total_bytes DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 23,
+      "db_id": "soc_waf",
+     "question": "Ltal access). The IP must have at least 50 total requests to exclude noise.",
+      "evidence": "Use CTEs to count accesses and errors, then JOIN and calculate the ratio.",
+      "SQL": "WITH access_counts AS ( SELECT remote_addr, COUNT(*) AS total_req FROM csp_waf_access_log_v2 GROUP BY remote_addr HAVING COUNT(*) >= 50 ), error_counts AS ( SELECT client_ip, COUNT(*) AS bad_req FROM csp_waf_error_log GROUP BY client_ip ) SELECT a.remote_addr, a.total_req, COALESCE(e.bad_req, 0) AS bad_req, (CAST(COALESCE(e.bad_req, 0) AS DOUBLE) / a.total_req) * 100 AS threat_percentage FROM access_counts a LEFT JOIN error_counts e ON a.remote_addr = e.client_ip ORDER BY threat_percentage DESC LIMIT 5;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 24,
+      "db_id": "soc_waf",
+      "question": "Detect IPs showing signs of a Slowloris attack: request processing time (request_time) greater than 5 seconds, but response size (body_bytes_sent) less than 500 bytes. Group by IP.",
+      "evidence": "Combine conditions on both columns after casting.",
+      "SQL": "SELECT remote_addr, COUNT(*) AS suspicious_requests, AVG(CAST(FROM_UTF8(request_time) AS DOUBLE)) AS avg_delay FROM csp_waf_access_log_v2 WHERE CAST(FROM_UTF8(request_time) AS DOUBLE) > 5.0 AND CAST(FROM_UTF8(body_bytes_sent) AS BIGINT) < 500 GROUP BY remote_addr ORDER BY suspicious_requests DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 25,
+      "db_id": "soc_waf",
+      "question": "Display the volume of attacks grouped by hour for today.",
+      "evidence": "Use Trino's DATE_TRUNC function to group by 'hour'.",
+      "SQL": "SELECT DATE_TRUNC('hour', time_iso) AS attack_hour, COUNT(*) AS attack_volume FROM csp_waf_error_log WHERE time_iso >= CURRENT_TIMESTAMP - INTERVAL '1' DAY GROUP BY DATE_TRUNC('hour', time_iso) ORDER BY attack_hour ASC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 26,
+      "db_id": "soc_waf",
+      "question": "Find IPs that generated more than 100 403 (Forbidden) or 401 (Unauthorized) errors but DID NOT trigger any WAF rules.",
+      "evidence": "Find IPs in access_log with status 401/403. Use LEFT JOIN with error_log and check e.request_id IS NULL.",
+      "SQL": "SELECT a.remote_addr, COUNT(*) AS access_denied_count FROM csp_waf_access_log_v2 a LEFT JOIN csp_waf_error_log e ON a.request_id = e.request_id WHERE CAST(FROM_UTF8(a.status) AS INTEGER) IN (401, 403) AND e.request_id IS NULL GROUP BY a.remote_addr HAVING COUNT(*) > 100 ORDER BY access_denied_count DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 27,
+      "db_id": "soc_waf",
+      "question": "Identify HTTP User-Agents showing Botnet signs: The same User-Agent string coming from over 50 different IPs, resulting in 401 errors.",
+      "evidence": "Filter status = 401, group by User-Agent, use COUNT(DISTINCT remote_addr).",
+      "SQL": "SELECT http_user_agent, COUNT(DISTINCT remote_addr) AS unique_ips FROM csp_waf_access_log_v2 WHERE CAST(FROM_UTF8(status) AS INTEGER) = 401 GROUP BY http_user_agent HAVING COUNT(DISTINCT remote_addr) > 50 ORDER BY unique_ips DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 28,
+      "db_id": "soc_waf",
+      "question": "For each country, what is the most attacked domain (host)? List the country, domain, and the number of attacks.",
+      "evidence": "Requires ROW_NUMBER() OVER(PARTITION BY... ORDER BY...). Use csp_waf_error_log.",
+      "SQL": "WITH RankedDomains AS ( SELECT country_name, host, COUNT(*) AS attack_count, ROW_NUMBER() OVER(PARTITION BY country_name ORDER BY COUNT(*) DESC) as rn FROM csp_waf_error_log WHERE country_name != '-' GROUP BY country_name, host ) SELECT country_name, host, attack_count FROM RankedDomains WHERE rn = 1 ORDER BY attack_count DESC;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 29,
+      "db_id": "soc_waf",
+      "question": "Statistically find the top 5 most active rule IDs on Payloads sent via POST method into the BODY zone.",
+      "evidence": "method = 'POST', zone0 = 'BODY', count id0.",
+      "SQL": "SELECT id0, COUNT(*) AS trigger_count FROM csp_waf_error_log WHERE method = 'POST' AND zone0 = 'BODY' GROUP BY id0 ORDER BY trigger_count DESC LIMIT 5;",
+      "difficulty": "challenging"
+    },
+    {
+      "question_id": 30,
+      "db_id": "soc_waf",
+      "question": "Find session IPs that potentially bypassed the WAF successfully: First generated WAF Errors (caught), but subsequently the total bytes returned in status 200 responses exceeded 1MB.",
+      "evidence": "Identify IPs in csp_waf_error_log, and then sum body_bytes_sent for that IP in csp_waf_access_log_v2 where status = 200.",
+      "SQL": "WITH AttackerIPs AS ( SELECT DISTINCT client_ip FROM csp_waf_error_log ) SELECT a.remote_addr, SUM(CAST(FROM_UTF8(a.body_bytes_sent) AS BIGINT)) AS total_successful_bytes FROM csp_waf_access_log_v2 a JOIN AttackerIPs e ON a.remote_addr = e.client_ip WHERE CAST(FROM_UTF8(a.status) AS INTEGER) = 200 GROUP BY a.remote_addr HAVING SUM(CAST(FROM_UTF8(a.body_bytes_sent) AS BIGINT)) > 1000000 ORDER BY total_successful_bytes DESC;",
+      "difficulty": "challenging"
+    }
+  ]
+}

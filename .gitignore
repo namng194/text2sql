@@ -1,0 +1,73 @@
+# =====================
+# Bytecode & Build Artifacts
+# =====================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+develop-eggs/
+.eggs/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+MANIFEST
+
+# =====================
+# Python Env & Tools
+# =====================
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.Python
+
+# =====================
+# IDEs & Editors
+# =====================
+.idea/
+.vscode/
+.DS_Store
+
+# =====================
+# Python Packaging/Dependency Tools
+# =====================
+.pdm.toml
+__pypackages__/
+.pybuilder/
+target/
+.pytest_cache/
+
+# =====================
+# Logs, DB, and Cache
+# =====================
+*.log
+*.sqlite3
+
+# =====================
+# Docs
+# =====================
+docs/_build/
+site/
+
+# =====================
+# Project-Specific
+# =====================
+Makefile
+tmp/
+logs/
+.claude
+hf_cache/
+semantic-engine/metadata/*.yaml
+trino/clickhouse_dev.properties
+CrowdChat-Clone
+deployment
+.gitlab-ci.yml

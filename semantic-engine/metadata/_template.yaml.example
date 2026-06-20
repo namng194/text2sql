@@ -1,0 +1,56 @@
+# ┌──────────────────────────────────────────────────────────────────────────┐
+# │  METADATA TEMPLATE — copy this file and rename for your data source     │
+# │  e.g.  my_database.yaml                                                │
+# │                                                                         │
+# │  Place YAML files in this directory. They are auto-loaded at startup.   │
+# │  Multiple files are merged — use one file per data source / domain.     │
+# └──────────────────────────────────────────────────────────────────────────┘
+#
+# All fields are OPTIONAL unless marked [required].
+# Delete any section you don't need.
+
+tables:
+
+  # ── Source table (indexed for LLM queries) ───────────────────────────────
+  example_table_name:
+    # [required] Human-readable description. Used for embedding + LLM context.
+    description: >-
+      What this table stores, what it's used for, and any important context.
+      Multi-line descriptions are fine — use >- for folded text.
+
+    # Optional table-level notes (casting hints, caveats, gotchas).
+    # Shown to the LLM alongside the table schema.
+    notes:
+      - "Some columns are stored as String despite being numeric. Cast when querying."
+      - "Another note about this table."
+
+    # Column metadata. Key = exact column name as it appears in the database.
+    columns:
+      column_name:
+        # Human-readable column description. Merged with auto-detected type info.
+        description: "What this column contains and how to interpret its values."
+        # Optional per-column notes (e.g. casting instructions).
+        notes: "Stored as String. Cast: CAST(FROM_UTF8(column_name) AS INTEGER)."
+
+      another_column:
+        description: "Short description of this column."
+
+      # Shorthand — just a string instead of a dict:
+      simple_column: "Description as a plain string (no notes needed)."
+
+  # ── Excluded table (skipped during LLM indexing) ─────────────────────────
+  # Use exclude: true for aggregate tables, materialized views, distributed
+  # replicas, or any table the LLM should NOT query directly.
+  example_aggregate_table:
+    exclude: true
+    description: "Pre-aggregated counts from example_table_name."
+
+# ── Virtual relationships ──────────────────────────────────────────────────
+# Define FK-like joins that don't exist in database metadata.
+# These create edges in the schema graph so the LLM discovers related tables.
+relationships:
+  - from_table: table_a
+    from_column: shared_id
+    to_table: table_b
+    to_column: shared_id
+    description: "What this join means in business terms."

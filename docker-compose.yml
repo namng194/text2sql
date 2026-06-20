@@ -1,0 +1,149 @@
+services:
+  # ============================================
+  # DATA LAYER
+  # ============================================
+
+  postgres-db:
+    image: postgres:15
+    container_name: soc-postgres
+    environment:
+      POSTGRES_USER: soc_user
+      POSTGRES_PASSWORD: soc_password
+      POSTGRES_DB: soc_data
+    volumes:
+      - ./data/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - soc-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U soc_user -d soc_data"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  trino:
+    image: trinodb/trino:480
+    container_name: soc-trino
+    volumes:
+      - ./trino:/etc/trino/catalog
+    networks:
+      - soc-net
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "trino", "--execute", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # FalkorDB (graph database for semantic schema storage)
+  falkordb:
+    image: falkordb/falkordb:v4.18.4
+    container_name: soc-falkordb
+    # ports:
+    # - "3000:3000"
+    # - "6379:6379"
+    networks:
+      - soc-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # # Local Vietnamese Embedding Model (OpenAI-compatible API)
+  # local-embeddings:
+  #   image: michaelf34/infinity:latest-cpu
+  #   container_name: soc-local-embeddings
+  #   volumes:
+  #     - ./hf_cache:/app/.cache
+  #   environment:
+  #     - INFINITY_MODEL_ID=dangvantuan/vietnamese-document-embedding
+  #     - INFINITY_PORT=7997
+  #     - INFINITY_TRUST_REMOTE_CODE=true
+  #     - INFINITY_ENGINE=torch
+  #   command: v2 --model-id dangvantuan/vietnamese-document-embedding --port 7997 --device cpu --engine torch --trust-remote-code
+  #   networks:
+  #     - soc-net
+  #   restart: unless-stopped
+
+  # ============================================
+  # APPLICATION LAYER
+  # ============================================
+
+  mcp-server:
+    build: ./mcp-server
+    container_name: soc-mcp-server
+    env_file:
+      - ./mcp-server/.env
+    networks:
+      - soc-net
+    depends_on:
+      trino:
+        condition: service_healthy
+      semantic-engine:
+        condition: service_healthy
+
+  # Semantic Engine (FalkorDB graph-powered schema search)
+  semantic-engine:
+    build: ./semantic-engine
+    container_name: soc-semantic-engine
+    volumes:
+      - ./semantic-engine/metadata:/app/metadata
+    env_file:
+      - ./semantic-engine/.env
+    networks:
+      - soc-net
+    depends_on:
+      trino:
+        condition: service_healthy
+      falkordb:
+        condition: service_healthy
+      # local-embeddings:
+      #   condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:9100/api/v1/health').raise_for_status()"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  ai-service:
+    build: ./ai-service
+    container_name: soc-ai-service
+    env_file:
+      - ./ai-service/.env
+    # ports:
+    #   - "8000:8000"
+    environment:
+      - 'MCP_SERVERS=[{"name":"soc_data","url":"http://mcp-server:9000/sse","tool_config":{"find_relevant_schema":{"summarizable":true},"lookup_data_dictionary":{"summarizable":true},"describe_table":{"summarizable":true},"execute_sql_query":{"summarizable":true}}}]'
+      - MEMORY_ENABLED=false
+      - FALKORDB_HOST=falkordb
+      - FALKORDB_PORT=6379
+      - MEMORY_GRAPH_NAME=soc_memory
+    networks:
+      - soc-net
+    depends_on:
+      - mcp-server
+      - falkordb
+
+  chat-ui:
+    build: ./chat-ui
+    container_name: soc-chat-ui
+    env_file:
+      - ./chat-ui/.env
+    networks:
+      - soc-net
+    ports:
+      - "3001:3000"
+    depends_on:
+      - ai-service
+
+volumes:
+  pgdata:
+
+networks:
+  soc-net:
+    driver: bridge
